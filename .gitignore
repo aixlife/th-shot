@@ -1,0 +1,12 @@
+# 빌드 결과
+macos/build/
+windows/bin/
+windows/obj/
+windows/dist/
+
+# 실기 QA 증거(화면 캡처가 들어갈 수 있음)
+windows/qa/evidence/
+
+# 기록·임시 파일
+*.log
+.DS_Store
