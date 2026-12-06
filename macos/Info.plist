@@ -5,13 +5,13 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>ko</string>
 	<key>CFBundleExecutable</key>
-	<string>ScreenShart</string>
+	<string>th-shot</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.aixlife.screenshart</string>
 	<key>CFBundleName</key>
-	<string>스크린샤트</string>
+	<string>스샷</string>
 	<key>CFBundleDisplayName</key>
-	<string>스크린샤트</string>
+	<string>스샷</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

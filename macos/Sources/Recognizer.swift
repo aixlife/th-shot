@@ -2,16 +2,40 @@ import Foundation
 import Vision
 
 /// Apple Vision으로 이미지 속 글자와 QR/바코드를 읽는다. 전부 기기 안에서 처리된다.
+/// 한 줄(같은 높이에 있는 인식 조각들을 묶은 것). box는 0~1로 정규화된 좌표(원점 왼쪽 아래).
+struct OCRLine {
+    let text: String
+    let box: CGRect
+    let parts: [OCRPart]
+}
+
+struct OCRPart {
+    let recognized: VNRecognizedText
+    let box: CGRect
+}
+
 enum Recognizer {
-    static func text(in image: CGImage, languages: [String], keepLineBreaks: Bool, customWords: [String]) -> String {
+    static func text(in image: CGImage, languages: [String], keepLineBreaks: Bool, customWords: [String],
+                     paragraphs: Bool = false) -> String {
         // 캡처 이미지 형식(색공간·비트수·알파)이 바뀌면 Vision이 빈 결과를 낼 때가 있어 8비트 sRGB로 다시 그려 넣는다.
         // 그래도 비면 2배로 키워 한 번 더 시도한다.
         for scale in [1, 2] {
             let img = normalized(image, scale: scale) ?? image
-            let t = recognize(img, languages: languages, keepLineBreaks: keepLineBreaks, customWords: customWords)
+            let t = recognize(img, languages: languages, keepLineBreaks: keepLineBreaks, customWords: customWords,
+                              paragraphs: paragraphs)
             if !t.isEmpty { return t }
         }
         return ""
+    }
+
+    /// 줄 단위 결과(글자·위치)를 돌려준다. 문단 합치기·표 만들기가 쓴다. text()와 같은 순서(1배 → 2배)로 시도한다.
+    static func lines(in image: CGImage, languages: [String], customWords: [String]) -> (lines: [OCRLine], width: Int, height: Int) {
+        for scale in [1, 2] {
+            let img = normalized(image, scale: scale) ?? image
+            let l = recognizeLines(img, languages: languages, customWords: customWords)
+            if !l.isEmpty { return (l, img.width, img.height) }
+        }
+        return ([], image.width, image.height)
     }
 
     /// 이미지 형식 요약 (빈 결과 원인 확인용)
@@ -32,7 +56,15 @@ enum Recognizer {
         return ctx.makeImage()
     }
 
-    private static func recognize(_ image: CGImage, languages: [String], keepLineBreaks: Bool, customWords: [String]) -> String {
+    private static func recognize(_ image: CGImage, languages: [String], keepLineBreaks: Bool, customWords: [String],
+                                  paragraphs: Bool) -> String {
+        let found = recognizeLines(image, languages: languages, customWords: customWords)
+        if keepLineBreaks && paragraphs { return joinParagraphs(found, width: image.width, height: image.height) }
+        let lines = found.map(\.text)
+        return keepLineBreaks ? lines.joined(separator: "\n") : joinFlowing(lines)
+    }
+
+    private static func recognizeLines(_ image: CGImage, languages: [String], customWords: [String]) -> [OCRLine] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
@@ -42,7 +74,7 @@ enum Recognizer {
             try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
         } catch {
             Log.write("글자 인식 오류: \(error)")
-            return ""
+            return []
         }
         // Vision은 굵기·색이 다른 부분을 같은 줄이라도 따로 돌려준다. 세로로 절반 이상 겹치면 한 줄로 묶는다.
         let observations = (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }
@@ -59,12 +91,14 @@ enum Recognizer {
                 rows.append([o])
             }
         }
-        let lines = rows.map { row in
-            row.sorted { $0.boundingBox.minX < $1.boundingBox.minX }
-                .compactMap { $0.topCandidates(1).first?.string }
-                .joined(separator: " ")
-        }.map(tidy)
-        return keepLineBreaks ? lines.joined(separator: "\n") : joinFlowing(lines)
+        return rows.map { row in
+            var parts: [OCRPart] = []
+            for o in row.sorted(by: { $0.boundingBox.minX < $1.boundingBox.minX }) {
+                if let c = o.topCandidates(1).first { parts.append(OCRPart(recognized: c, box: o.boundingBox)) }
+            }
+            let box = row.map(\.boundingBox).reduce(CGRect.null) { $0.union($1) }
+            return OCRLine(text: tidy(parts.map { $0.recognized.string }.joined(separator: " ")), box: box, parts: parts)
+        }
     }
 
     /// 한글·영문이 섞인 줄에서 Vision이 자주 내는 실수를 고친다.

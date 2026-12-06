@@ -8,7 +8,7 @@
 - 운영체제와 버전 (예: macOS 26.1, Windows 11 24H2)
 - 무엇을 했고, 무엇을 기대했고, 실제로 무엇이 나왔는지
 - 인식이 틀렸다면 원래 글자와 인식된 글자
-- 관련 기록: 맥 `~/Library/Logs/ScreenShart.log`, 윈도우 `%APPDATA%\ScreenShart\log.txt`
+- 관련 기록: 맥 `~/Library/Logs/th-shot.log`, 윈도우 `%APPDATA%\th-shot\log.txt`
 
 개인정보가 보이는 화면 캡처는 올리지 말아 주세요.
 

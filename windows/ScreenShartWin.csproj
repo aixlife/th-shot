@@ -8,14 +8,17 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>ScreenShart</AssemblyName>
+    <AssemblyName>th-shot</AssemblyName>
     <RootNamespace>ScreenShart</RootNamespace>
-    <Product>스크린샤트</Product>
+    <Product>스샷</Product>
     <Version>0.1.0</Version>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="ZXing.Net" Version="0.16.9" />
     <PackageReference Include="System.Speech" Version="8.0.0" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
+    <!-- 고정밀 모드(PP-OCRv5) 모델과 글자 사전을 exe 안에 넣는다. 출처·SHA-256은 README 참고 -->
+    <EmbeddedResource Include="models/*.onnx;models/*.txt" LogicalName="models/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

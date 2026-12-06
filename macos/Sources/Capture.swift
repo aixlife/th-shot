@@ -37,7 +37,7 @@ enum Capture {
 
     private static func run(arguments: [String], remember: Bool, completion: @escaping (Outcome) -> Void) {
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("screenshart-\(UUID().uuidString).png")
+            .appendingPathComponent("th-shot-\(UUID().uuidString).png")
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         p.arguments = arguments + [url.path]

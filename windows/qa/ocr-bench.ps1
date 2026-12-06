@@ -1,8 +1,8 @@
 ﻿# 전처리 조합별 OCR 정확도 벤치 (PowerShell 7)
-# 예: pwsh qa/ocr-bench.ps1 -Exe dist\ScreenShart.exe -Pre 'scale=3,gray,pad=16'
-#     pwsh qa/ocr-bench.ps1 -Exe dist\ScreenShart.exe -Pre '' -DryRun
+# 예: pwsh qa/ocr-bench.ps1 -Exe dist\th-shot.exe -Pre 'scale=3,gray,pad=16'
+#     pwsh qa/ocr-bench.ps1 -Exe dist\th-shot.exe -Pre '' -DryRun
 param(
-    [string]$Exe = (Join-Path $PSScriptRoot '..\dist\ScreenShart.exe'),
+    [string]$Exe = (Join-Path $PSScriptRoot '..\dist\th-shot.exe'),
     [AllowEmptyString()][string]$Pre = '',
     [string[]]$SampleDirs = @((Join-Path $PSScriptRoot 'samples'), (Join-Path $PSScriptRoot 'samples\web')),
     [string]$OutDir,

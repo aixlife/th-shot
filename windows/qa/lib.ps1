@@ -1,4 +1,4 @@
-﻿# 스크린샤트 실기 QA 헬퍼 모음 (PowerShell 7). 사용: . "$PSScriptRoot\lib.ps1"; Initialize-Qa
+﻿# 스샷 실기 QA 헬퍼 모음 (PowerShell 7). 사용: . "$PSScriptRoot\lib.ps1"; Initialize-Qa
 # 실제 데스크톱(세션 1)의 마우스·키보드를 움직인다. 함수는 예외를 그대로 밖으로 던진다.
 
 
@@ -232,9 +232,22 @@ function Wait-Clipboard {
     $null
 }
 
-# %APPDATA%\ScreenShart\log.txt 에서 Since 이후 줄. -AsObject 면 Time/Message 객체.
+# 클립보드에 든 형식 이름들과 "HTML Format" 내용. 클립보드 API 는 STA 스레드가 필요해 pwsh -STA 를 따로 띄운다.
+function Get-ClipboardFormats {
+    $tmp = [System.IO.Path]::GetTempFileName()
+    $code = "Add-Type -AssemblyName System.Windows.Forms; `$o = [System.Windows.Forms.Clipboard]::GetDataObject(); " +
+            "`$r = @{ Formats = @(`$o.GetFormats(`$false)); Html = [string]`$o.GetData('HTML Format') }; " +
+            "[System.IO.File]::WriteAllText('$tmp', (`$r | ConvertTo-Json), (New-Object System.Text.UTF8Encoding(`$false)))"
+    $enc = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($code))
+    & (Get-Process -Id $PID).Path -NoLogo -NoProfile -NonInteractive -STA -EncodedCommand $enc | Out-Null
+    $r = [System.IO.File]::ReadAllText($tmp, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+    Remove-Item $tmp -ErrorAction SilentlyContinue
+    [pscustomobject]@{ Formats = @($r.Formats); Html = $r.Html }
+}
+
+# %APPDATA%\th-shot\log.txt 에서 Since 이후 줄. -AsObject 면 Time/Message 객체.
 function Get-AppLog {
-    param([datetime]$Since = [datetime]::MinValue, [switch]$AsObject, [string]$Path = (Join-Path $env:APPDATA 'ScreenShart\log.txt'))
+    param([datetime]$Since = [datetime]::MinValue, [switch]$AsObject, [string]$Path = (Join-Path $env:APPDATA 'th-shot\log.txt'))
     $path = $Path
     if (-not (Test-Path $path)) { return @() }
     $fs = [System.IO.File]::Open($path, 'Open', 'Read', 'ReadWrite, Delete')
@@ -335,7 +348,7 @@ function Get-TrayIconNames {
 # Name 에 해당 문자열이 포함된 트레이 아이콘 중심 좌표. 오버플로에 있으면 플라이아웃을 열어 둔 채 반환.
 function Find-TrayIcon {
     [CmdletBinding()]
-    param([string]$Name = '스크린샤트')
+    param([string]$Name = '스샷')
     $match = { param($e) $e.Current.Name -and $e.Current.Name.Contains($Name) -and $e.Current.BoundingRectangle.Width -gt 0 }
     $hit = Get-NotifyButtons (Get-Taskbar) | Where-Object { & $match $_ } | Select-Object -First 1
     if ($hit) { $c = Get-ElementCenter $hit; return [pscustomobject]@{ X = $c.X; Y = $c.Y; Name = $hit.Current.Name; Overflow = $false } }
@@ -349,10 +362,10 @@ function Find-TrayIcon {
     $null
 }
 
-# ScreenShart 프로세스가 띄운 최상위 메뉴(ContextMenuStrip / 서브메뉴 드롭다운) 목록
+# th-shot 프로세스가 띄운 최상위 메뉴(ContextMenuStrip / 서브메뉴 드롭다운) 목록
 function Get-OpenMenus {
     $A = [System.Windows.Automation.AutomationElement]
-    $pids = @(Get-Process -Name 'ScreenShart' -ErrorAction SilentlyContinue | ForEach-Object Id)
+    $pids = @(Get-Process -Name 'th-shot' -ErrorAction SilentlyContinue | ForEach-Object Id)
     $miCond = New-UiaCond $A::ControlTypeProperty ([System.Windows.Automation.ControlType]::MenuItem)
     foreach ($w in $A::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition)) {
         $ct = $w.Current.ControlType
@@ -365,7 +378,7 @@ function Get-OpenMenus {
 }
 
 function Open-TrayMenu {
-    param([string]$Name = '스크린샤트')
+    param([string]$Name = '스샷')
     $icon = Find-TrayIcon -Name $Name
     if (-not $icon) { throw "트레이 아이콘 '$Name' 을 찾지 못함" }
     Invoke-Click $icon.X $icon.Y -Right
@@ -407,7 +420,7 @@ function Find-MenuItemByPrefix($Menu, [string]$Prefix) {
 
 # -Path '이어붙이기 클립보드' 또는 -Path '인식 언어','한국어'
 function Invoke-TrayMenuItem {
-    param([Parameter(Mandatory)][string[]]$Path, [string]$Name = '스크린샤트')
+    param([Parameter(Mandatory)][string[]]$Path, [string]$Name = '스샷')
     $menu = Open-TrayMenu -Name $Name
     for ($i = 0; $i -lt $Path.Count; $i++) {
         $item = Find-MenuItemByPrefix $menu $Path[$i]

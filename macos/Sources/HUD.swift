@@ -50,9 +50,19 @@ enum HUD {
         p.ignoresMouseEvents = true
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.contentView = effect
-        if let screen = NSScreen.main {
-            let f = screen.visibleFrame
-            p.setFrameOrigin(NSPoint(x: f.midX - size.width / 2, y: f.minY + 80))
+        // 캡처를 끝낸 자리(마우스 포인터)가 있는 모니터에, 포인터 바로 아래에 띄운다.
+        // 외부 모니터에서 캡처해도 시선을 맥 화면으로 옮기지 않게 한다.
+        let mouse = NSEvent.mouseLocation
+        let screens = NSScreen.screens
+        if let index = screens.firstIndex(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? (screens.isEmpty ? nil : 0) {
+            let f = screens[index].visibleFrame
+            var x = mouse.x - size.width / 2
+            var y = mouse.y - 28 - size.height              // 포인터 아래
+            if y < f.minY + 8 { y = mouse.y + 28 }           // 아래 공간이 없으면 위
+            x = min(max(x, f.minX + 8), f.maxX - size.width - 8)
+            y = min(max(y, f.minY + 8), f.maxY - size.height - 8)
+            p.setFrameOrigin(NSPoint(x: x, y: y))
+            Log.write("알림 위치: 화면 \(index + 1)/\(screens.count)")
         }
         p.alphaValue = 1
         p.orderFrontRegardless()

@@ -2,13 +2,13 @@ using System.Diagnostics;
 
 namespace ScreenShart;
 
-/// %APPDATA%\ScreenShart\log.txt 에 시각과 함께 한 줄씩 남긴다. 실패해도 앱 동작엔 영향 없음.
+/// %APPDATA%\th-shot\log.txt 에 시각과 함께 한 줄씩 남긴다. 실패해도 앱 동작엔 영향 없음.
 static class Log
 {
     const long MaxBytes = 2 * 1024 * 1024;
     static readonly object Gate = new();
     static readonly string Path = System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ScreenShart", "log.txt");
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "th-shot", "log.txt");
 
     // 단축키·트레이 클릭을 받은 순간 (Stopwatch 타임스탬프, 0이면 없음)
     static long _startAt;

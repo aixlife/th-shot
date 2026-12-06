@@ -1,15 +1,16 @@
 #!/bin/bash
-# 스크린샤트.app 빌드: ./build.sh          (결과: build/스크린샤트.app)
-#                     ./build.sh install  (~/Applications/스크린샤트.app 로 설치 후 실행)
+# 스샷.app 빌드: ./build.sh          (결과: build/스샷.app)
+#                     ./build.sh install  (~/Applications/스샷.app 로 설치 후 실행)
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP="build/스크린샤트.app"
+APP="build/스샷.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 # Apple Silicon 전용
-swiftc -O -target arm64-apple-macos13.0 -o "$APP/Contents/MacOS/ScreenShart" Sources/*.swift
+# FoundationModels·Translation 은 macOS 26/15 이상에만 있다. 약하게 연결해 구형 macOS 에서도 앱이 뜨게 한다 (쓰는 곳은 #available 로 막는다).
+swiftc -O -target arm64-apple-macos13.0 -Xlinker -weak_framework -Xlinker FoundationModels -Xlinker -weak_framework -Xlinker Translation -o "$APP/Contents/MacOS/th-shot" Sources/*.swift
 
 cp Info.plist "$APP/Contents/Info.plist"
 
@@ -21,8 +22,8 @@ echo "서명: ${SIGN_ID:-ad-hoc}"
 echo "빌드 완료: $(pwd)/$APP"
 
 if [ "${1:-}" = "install" ]; then
-    DEST="$HOME/Applications/스크린샤트.app"
-    pkill -x ScreenShart 2>/dev/null || true
+    DEST="$HOME/Applications/스샷.app"
+    pkill -x th-shot 2>/dev/null || true; pkill -x ScreenShart 2>/dev/null || true
     sleep 1
     mkdir -p "$HOME/Applications"
     rm -rf "$DEST"

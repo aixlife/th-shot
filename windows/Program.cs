@@ -12,8 +12,10 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
-        // 검증용: ScreenShart.exe --ocr <이미지> <결과.txt> [--flow] [--lang ko] [--pre scale=3,gray,pad=16,contrast=1.5,bin]
-        //         ScreenShart.exe --barcode <이미지> <결과.txt> / --languages <결과.txt>
+        // 검증용: th-shot.exe --ocr <이미지> <결과.txt> [--flow] [--paragraph] [--engine windows|ppocr|ppocr-winbox] [--lang ko]
+        //                           [--pre scale=3,gray,pad=16,contrast=1.5,bin] [--stats <시간.txt>]
+        //         th-shot.exe --table <이미지> <결과.tsv> [--html <결과.html>] [--cfhtml <클립보드용.bin>] [--engine auto|windows|ppocr] [--stats …]
+        //         th-shot.exe --barcode <이미지> <결과.txt> / --languages <결과.txt>
         //   --pre 키: scale=1~6(0=자동), gray, pad=px, contrast=배수, bin(Otsu 이진화). OCR 소요 시간은 stdout에 ms=N.
         if (args.Length >= 1 && args[0].StartsWith("--")) return Cli.Run(args);
 
@@ -45,22 +47,47 @@ static class Cli
             using var img = new Bitmap(a[1]);
             if (a[0] == "--barcode")
                 output = string.Join("\r\n", Recognizer.Barcodes(img));
-            else
+            else if (a[0] is "--ocr" or "--table")
             {
-                var li = Array.IndexOf(a, "--lang");
-                var lang = li > 0 && li + 1 < a.Length ? a[li + 1] : "ko";
+                var lang = Arg(a, "--lang") ?? "ko";
+                // --engine 을 안 주면 앱 기본과 같다: 글자는 윈도우 OCR, 표는 auto(한국어·영어면 PP-OCR)
+                var engine = Arg(a, "--engine") ?? (a[0] == "--table" ? Recognizer.Auto : Recognizer.WinOcr);
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                output = Recognizer.TextAsync(img, lang, !a.Contains("--flow"), pre).GetAwaiter().GetResult();
-                try { Console.WriteLine($"ms={sw.ElapsedMilliseconds}"); } catch { /* 콘솔이 없으면 무시 */ }
+                string stats;
+                if (a[0] == "--table")
+                {
+                    var t = Recognizer.TableAsync(img, lang, pre, engine).GetAwaiter().GetResult();
+                    output = t.Table.Tsv;
+                    if (Arg(a, "--html") is { } html) File.WriteAllText(html, t.Table.Html);
+                    if (Arg(a, "--cfhtml") is { } cf) File.WriteAllBytes(cf, Layout.CfHtml(t.Table.Html));
+                    stats = $"rows={t.Table.Rows};cols={t.Table.Cols};engine={t.Engine};fallback={t.Fallback != null}";
+                }
+                else
+                {
+                    var r = Recognizer.ReadAsync(img, lang, !a.Contains("--flow"), pre, a.Contains("--paragraph"), engine).GetAwaiter().GetResult();
+                    output = r.Text;
+                    stats = $"lines={r.LineCount};engine={r.Engine};fallback={r.Fallback != null}";
+                }
+                // ms는 모델 로드를 뺀 인식 시간, load는 고정밀 모델을 올린 시간(안 썼으면 -1)
+                stats = $"ms={sw.ElapsedMilliseconds - Math.Max(0, PpOcrHost.LoadMs)};load={PpOcrHost.LoadMs};{stats}";
+                try { Console.WriteLine(stats); } catch { /* 콘솔이 없으면 무시 */ }
+                if (Arg(a, "--stats") is { } path) File.WriteAllText(path, stats);
             }
+            else throw new ArgumentException("모르는 명령: " + a[0]);
             File.WriteAllText(a[2], output);
             return 0;
         }
         catch (Exception e)
         {
-            if (a.Length >= 3) File.WriteAllText(a[^1].EndsWith(".txt") ? a[^1] : a[2], "ERROR: " + e);
+            if (a.Length >= 3) File.WriteAllText(a[2], "ERROR: " + e);
             return 1;
         }
+    }
+
+    static string? Arg(string[] a, string name)
+    {
+        var i = Array.IndexOf(a, name);
+        return i > 0 && i + 1 < a.Length ? a[i + 1] : null;
     }
 
     /// "scale=3,gray,pad=16,contrast=1.5,bin" → OcrOptions. 모르는 키나 잘못된 값이면 FormatException.
@@ -99,11 +126,13 @@ sealed class Settings
     public bool KeepLineBreaks { get; set; } = true;
     public bool Additive { get; set; }
     public bool SpeakAfter { get; set; }
+    public bool MergeParagraphs { get; set; }
+    public bool HighAccuracy { get; set; }
     public string Language { get; set; } = "ko";
     public int[]? LastRect { get; set; }
 
     static readonly string Path = System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ScreenShart", "settings.json");
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "th-shot", "settings.json");
 
     public static Settings Load()
     {
@@ -121,6 +150,7 @@ sealed class Settings
 sealed class TrayApp : ApplicationContext
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string RunName = "th-shot";
     readonly Settings _s = Settings.Load();
     readonly NotifyIcon _tray;
     readonly HotKeyWindow _hotkeys = new();
@@ -143,7 +173,7 @@ sealed class TrayApp : ApplicationContext
         _tray = new NotifyIcon
         {
             Icon = MakeIcon(),
-            Text = "스크린샤트",
+            Text = "스샷",
             Visible = true,
             ContextMenuStrip = new ContextMenuStrip(),
         };
@@ -164,11 +194,20 @@ sealed class TrayApp : ApplicationContext
         Reg("Ctrl+Alt+Shift+2", Ctrl | Alt | Shift, Keys.D2, CaptureLast);
         Reg("Ctrl+Alt+Shift+B", Ctrl | Alt | Shift, Keys.B, CaptureBarcode);
         Reg("Ctrl+Alt+Shift+S", Ctrl | Alt | Shift, Keys.S, () => CaptureText(true));
+        Reg("Ctrl+Alt+Shift+T", Ctrl | Alt | Shift, Keys.T, CaptureTable);
         if (failed.Count > 0) Log.Write("단축키 등록 실패: " + string.Join(", ", failed));
 
-        Hud.Show(failed.Count == 0 ? "스크린샤트 실행됨" : "일부 단축키 등록 실패",
+        Hud.Show(failed.Count == 0 ? "스샷 실행됨" : "일부 단축키 등록 실패",
                  failed.Count == 0 ? "Ctrl+Shift+2로 영역을 고르면 글자가 복사됩니다." : string.Join(", ", failed) + " — 다른 앱이 사용 중");
+        if (_s.HighAccuracy) WarmUp();
     }
+
+    /// 고정밀 모델을 미리 올려 첫 캡처가 느리지 않게 한다. 실패는 캡처 때 알린다.
+    static void WarmUp() => Task.Run(() =>
+    {
+        try { _ = PpOcrHost.Engine; }
+        catch (Exception e) { Log.Write("고정밀 모델 로드 실패: " + e.GetBaseException().Message); }
+    });
 
     static Icon MakeIcon()
     {
@@ -180,8 +219,8 @@ sealed class TrayApp : ApplicationContext
             using var bg = new SolidBrush(Color.FromArgb(0, 102, 255));
             g.FillEllipse(bg, 1, 1, 30, 30);
             using var f = new Font("Malgun Gothic", 15, FontStyle.Bold, GraphicsUnit.Pixel);
-            var sz = g.MeasureString("샤", f);
-            g.DrawString("샤", f, Brushes.White, (32 - sz.Width) / 2, (32 - sz.Height) / 2);
+            var sz = g.MeasureString("샷", f);
+            g.DrawString("샷", f, Brushes.White, (32 - sz.Width) / 2, (32 - sz.Height) / 2);
         }
         return Icon.FromHandle(bmp.GetHicon());
     }
@@ -193,6 +232,7 @@ sealed class TrayApp : ApplicationContext
         var last = Item("마지막 영역 다시 캡처", "Ctrl+Alt+Shift+2", CaptureLast);
         last.Enabled = _s.LastRect != null;
         m.Items.Add(last);
+        m.Items.Add(Item("표로 복사", "Ctrl+Alt+Shift+T", CaptureTable));
         m.Items.Add(Item("QR/바코드 읽기", "Ctrl+Alt+Shift+B", CaptureBarcode));
         m.Items.Add(Item("캡처 후 소리내어 읽기", "Ctrl+Alt+Shift+S", () => CaptureText(true)));
         if (_speech.State == SynthesizerState.Speaking)
@@ -200,6 +240,8 @@ sealed class TrayApp : ApplicationContext
         m.Items.Add(new ToolStripSeparator());
 
         m.Items.Add(Toggle("줄바꿈 유지", () => _s.KeepLineBreaks, v => _s.KeepLineBreaks = v));
+        m.Items.Add(Toggle("문단 합치기", () => _s.MergeParagraphs, v => _s.MergeParagraphs = v));
+        m.Items.Add(Toggle("고정밀 모드", () => _s.HighAccuracy, v => { _s.HighAccuracy = v; if (v) WarmUp(); }));
         m.Items.Add(Toggle("캡처 후 항상 읽어주기", () => _s.SpeakAfter, v => _s.SpeakAfter = v));
         m.Items.Add(Toggle("이어붙이기 클립보드", () => _s.Additive, v => _s.Additive = v));
         if (_s.Additive)
@@ -233,7 +275,7 @@ sealed class TrayApp : ApplicationContext
         login.Click += (_, _) => ToggleLogin();
         m.Items.Add(login);
         m.Items.Add(new ToolStripSeparator());
-        m.Items.Add(Item("스크린샤트 종료", null, ExitThread));
+        m.Items.Add(Item("스샷 종료", null, ExitThread));
     }
 
     static ToolStripMenuItem Item(string text, string? keys, Action act)
@@ -259,22 +301,22 @@ sealed class TrayApp : ApplicationContext
     static bool IsLoginEnabled()
     {
         using var k = Registry.CurrentUser.OpenSubKey(RunKey);
-        return k?.GetValue("ScreenShart") is string;
+        return k?.GetValue(RunName) is string;
     }
 
     static void ToggleLogin()
     {
         using var k = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (k.GetValue("ScreenShart") is string)
+        if (k.GetValue(RunName) is string)
         {
-            k.DeleteValue("ScreenShart");
+            k.DeleteValue(RunName);
             Log.Write("시작 시 실행 끔: Run 값 삭제");
             Hud.Show("시작 시 실행 끔");
         }
         else
         {
             var value = $"\"{Environment.ProcessPath}\"";
-            k.SetValue("ScreenShart", value);
+            k.SetValue(RunName, value);
             Log.Write($"시작 시 실행 켬: Run 값 {value}");
             Hud.Show("시작 시 실행 켬");
         }
@@ -349,15 +391,54 @@ sealed class TrayApp : ApplicationContext
         finally { _busy = false; }
     }
 
+    string Engine => _s.HighAccuracy ? Recognizer.PpOcr : Recognizer.WinOcr;
+
+    /// 고정밀 모델을 못 써서 기본 인식으로 읽었으면 알림 제목에 덧붙일 말.
+    static string FallbackNote(string? reason)
+    {
+        if (reason == null) return "";
+        Log.Write("고정밀 모델 사용 실패 → 기본 인식: " + reason);
+        return " · 고정밀 모델을 불러오지 못해 기본 인식 사용";
+    }
+
+    async void CaptureTable()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            using var img = Select(out _);
+            if (img == null) return;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            TableOutput t;
+            try { t = await Recognizer.TableAsync(img, _s.Language, null, _s.HighAccuracy ? Recognizer.PpOcr : Recognizer.Auto); }
+            catch (Exception e)
+            {
+                Log.Write($"표 인식 실패: {sw.ElapsedMilliseconds}ms, {e.Message}");
+                Hud.Show("글자 인식 실패", e.Message);
+                return;
+            }
+            Log.Write($"표 완료: {sw.ElapsedMilliseconds}ms, {t.Table.Rows}행×{t.Table.Cols}열, 엔진 {t.Engine}");
+            var note = FallbackNote(t.Fallback);
+            if (t.Table.Rows == 0) { Hud.Show("글자를 찾지 못했습니다" + note); return; }
+            // 이어붙이기 중에는 앞 내용과 섞이므로 글자만 잇고, 아니면 엑셀이 칸에 맞춰 붙이도록 HTML도 함께 넣는다
+            if (Copy(t.Table.Tsv, _s.Additive && Clipboard.ContainsText() ? null : t.Table.Html))
+                Hud.Show($"표 {t.Table.Rows}행×{t.Table.Cols}열 복사됨" + note, t.Table.Tsv.Replace('\t', ' '));
+        }
+        finally { _busy = false; }
+    }
+
     async Task Recognize(Bitmap img, bool speak)
     {
-        string text;
+        string text, note;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            var r = await Recognizer.ReadAsync(img, _s.Language, _s.KeepLineBreaks);
+            var r = await Recognizer.ReadAsync(img, _s.Language, _s.KeepLineBreaks, null, _s.MergeParagraphs, Engine);
             text = r.Text;
-            Log.Write($"OCR 완료: {sw.ElapsedMilliseconds}ms, {r.LineCount}줄 {text.Length}자, 언어 {r.LanguageTag}");
+            Log.Write($"OCR 완료: {sw.ElapsedMilliseconds}ms, {r.LineCount}줄 {text.Length}자, 언어 {r.LanguageTag}" +
+                      (r.Engine != Recognizer.WinOcr || _s.MergeParagraphs ? $", 엔진 {r.Engine}, 문단 합치기={_s.MergeParagraphs}" : ""));
+            note = FallbackNote(r.Fallback);
         }
         catch (Exception e)
         {
@@ -365,13 +446,14 @@ sealed class TrayApp : ApplicationContext
             Hud.Show("글자 인식 실패", e.Message);
             return;
         }
-        if (string.IsNullOrWhiteSpace(text)) { Hud.Show("글자를 찾지 못했습니다"); return; }
-        Copy(text);
-        Hud.Show(_s.Additive ? "클립보드에 이어붙임" : "복사됨", text);
+        if (string.IsNullOrWhiteSpace(text)) { Hud.Show("글자를 찾지 못했습니다" + note); return; }
+        if (!Copy(text)) return;
+        Hud.Show((_s.Additive ? "클립보드에 이어붙임" : "복사됨") + note, text);
         if (speak || _s.SpeakAfter) Say(text);
     }
 
-    void Copy(string text)
+    /// html을 주면 "HTML Format"도 함께 넣는다 (표). 성공하면 true.
+    bool Copy(string text, string? html = null)
     {
         if (_s.Additive && Clipboard.ContainsText())
         {
@@ -382,14 +464,22 @@ sealed class TrayApp : ApplicationContext
         {
             try
             {
-                Clipboard.SetText(text);
-                Log.Write($"클립보드 복사 ok, {text.Length}자, 이어붙이기={_s.Additive}");
-                return;
+                if (html == null) Clipboard.SetText(text);
+                else
+                {
+                    var data = new DataObject();
+                    data.SetData(DataFormats.UnicodeText, text);
+                    data.SetData(DataFormats.Html, new MemoryStream(Layout.CfHtml(html)));
+                    Clipboard.SetDataObject(data, true);
+                }
+                Log.Write($"클립보드 복사 ok, {text.Length}자, 이어붙이기={_s.Additive}" + (html != null ? ", HTML 포함" : ""));
+                return true;
             }
             catch (ExternalException) { Thread.Sleep(60); }
         }
         Log.Write($"클립보드 복사 실패, {text.Length}자, 이어붙이기={_s.Additive}");
         Hud.Show("클립보드 복사 실패", "다른 프로그램이 클립보드를 사용 중입니다.");
+        return false;
     }
 
     void Say(string text)

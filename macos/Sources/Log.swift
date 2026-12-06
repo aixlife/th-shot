@@ -1,10 +1,10 @@
 import Foundation
 
-/// ~/Library/Logs/ScreenShart.log 에 한 줄씩 남긴다. 문제 생겼을 때 원인 확인용.
+/// ~/Library/Logs/th-shot.log 에 한 줄씩 남긴다. 문제 생겼을 때 원인 확인용.
 enum Log {
     static let url = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Logs/ScreenShart.log")
-    private static let queue = DispatchQueue(label: "screenshart.log")
+        .appendingPathComponent("Library/Logs/th-shot.log")
+    private static let queue = DispatchQueue(label: "th-shot.log")
     private static let stamp: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
