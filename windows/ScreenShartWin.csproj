@@ -12,6 +12,7 @@
     <RootNamespace>ScreenShart</RootNamespace>
     <Product>스샷</Product>
     <Version>0.1.0</Version>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
   </PropertyGroup>
   <ItemGroup>

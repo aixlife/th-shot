@@ -13,6 +13,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc -O -target arm64-apple-macos13.0 -Xlinker -weak_framework -Xlinker FoundationModels -Xlinker -weak_framework -Xlinker Translation -o "$APP/Contents/MacOS/th-shot" Sources/*.swift
 
 cp Info.plist "$APP/Contents/Info.plist"
+cp AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 # 화면 기록 권한은 서명 기준으로 기억된다. 임시(ad-hoc) 서명은 빌드할 때마다 바뀌어 권한이 풀리므로,
 # 키체인에 로컬 서명 인증서가 있으면 그것으로 서명한다. SIGN_ID 로 직접 지정할 수도 있다.

@@ -10,6 +10,8 @@
 	<string>com.aixlife.screenshart</string>
 	<key>CFBundleName</key>
 	<string>스샷</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleDisplayName</key>
 	<string>스샷</string>
 	<key>CFBundlePackageType</key>

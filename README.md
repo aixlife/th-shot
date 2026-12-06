@@ -1,3 +1,5 @@
+<img src="macos/AppIcon-1024.png" width="128" alt="스샷 아이콘">
+
 # 스샷 (th-shot)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
